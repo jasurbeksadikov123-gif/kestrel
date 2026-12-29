@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kestrel flight test</title>
+<meta name="description" content="Fly an armored suit, fight drones with hand blasters, and save the core blast for when you really need it. Early playable draft.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f2dfc3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230d5c63'/%3E%3Crect x='6' y='8' width='20' height='16' fill='%23fbf6ea'/%3E%3Crect x='13' y='11' width='6' height='10' fill='%231f5bff'/%3E%3C/svg%3E">
+<style>
+:root{--ink:#1d2326;--paper:#fbf6ea;--teal:#0d5c63;--blue:#1f5bff;--orange:#e8480c;
+  --st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:#f2dfc3;color:var(--ink);color-scheme:light;
+  font:500 16px/1.4 "Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud2d{pointer-events:none}
+button{font:inherit;font-weight:700;color:inherit;cursor:pointer;border:0;border-radius:0;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 110px 30px var(--orange)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#vitals{position:absolute;left:calc(16px + var(--sl));top:calc(14px + var(--st));width:min(250px,42vw)}
+#vitals .lab{display:flex;justify-content:space-between;font-weight:700;font-size:15px;margin-bottom:3px}
+#hpbar{height:14px;background:#1d232633}
+#hpfill{height:100%;width:100%;background:var(--teal)}
+#hpfill.low{background:var(--orange)}
+#cells{display:flex;gap:5px;margin-top:3px}
+#cells i{flex:1;height:26px;background:#1d232633;position:relative;overflow:hidden}
+#cells i b{position:absolute;left:0;bottom:0;top:0;width:0;background:#1f5bff66}
+#cells i.full b{width:100%!important;background:var(--blue)}
+#cells.drained i.full b{background:#7d8fc4}
+#corelab{margin-top:10px}
+#corenote{font-size:14px;margin-top:4px;min-height:20px}
+#goal{position:absolute;top:calc(14px + var(--st));left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#goal strong{display:block;font-size:20px;line-height:1.1}
+#right{position:absolute;right:calc(16px + var(--sr));top:calc(14px + var(--st));text-align:right}
+#score{font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#fly{font-size:15px;font-variant-numeric:tabular-nums;margin-top:4px}
+#topbtns{display:flex;gap:6px;justify-content:flex-end;margin-top:8px;pointer-events:auto}
+#topbtns button{height:40px;padding:0 12px;background:#fbf6eacc}
+#msg{position:absolute;left:50%;top:22%;transform:translateX(-50%);width:min(560px,90vw);text-align:center;opacity:0;transition:opacity .25s}
+#msg b{display:block;font-size:clamp(28px,5vw,44px);line-height:1.05;font-weight:800}
+#msg span{font-size:18px}
+#msg.on{opacity:1}
+
+.panel{position:fixed;inset:0;display:flex;align-items:center;padding:calc(20px + var(--st)) calc(20px + var(--sr)) calc(20px + var(--sb)) calc(max(5vw,20px) + var(--sl));overflow:auto;touch-action:pan-y}
+.card{background:var(--paper);width:min(460px,100%);padding:26px 28px;margin:auto 0}
+.card h1{font-size:clamp(38px,6vw,56px);line-height:1;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+.card h2{font-size:32px;line-height:1.05;margin:0 0 8px}
+.card p{margin:0 0 14px;font-size:17px}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px;margin:0 0 18px;font-size:16px}
+.keys dt{font-weight:700;color:var(--teal)}
+.keys dd{margin:0}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.row button{min-height:48px;padding:0 20px;background:#e9deca}
+.row .go{background:var(--blue);color:#fff;font-size:19px;padding:0 30px}
+.note{font-size:15px!important;margin:14px 0 0!important}
+#tune .card{width:min(520px,100%)}
+#sliders{display:grid;gap:3px;margin-bottom:12px}
+#sliders label{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 48px;gap:12px;align-items:center;min-height:28px;font-size:16px}
+#sliders output{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#sliders input[type=range]{width:100%;accent-color:var(--blue);height:28px;margin:0}
+#sliders input[type=checkbox]{width:24px;height:24px;accent-color:var(--blue);justify-self:start}
+#waves{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 18px}
+#waves button{width:44px;height:44px;background:#e9deca}
+
+#touch{display:none}
+.touch #touch{display:block}
+.touch .mouse,body:not(.touch) .finger{display:none}
+#touch button{position:absolute;pointer-events:auto;background:#fbf6eab3;border:3px solid #1d232655;width:68px;height:68px;font-size:15px;padding:0;touch-action:none}
+#touch button.on{background:var(--teal);color:#fff}
+#touch #bFire{right:calc(18px + var(--sr));bottom:calc(98px + var(--sb));width:88px;height:88px;font-size:18px}
+#touch #bCore{right:calc(116px + var(--sr));bottom:calc(98px + var(--sb));border-color:var(--blue)}
+#touch #bUp{right:calc(18px + var(--sr));bottom:calc(196px + var(--sb))}
+#touch #bDown{right:calc(18px + var(--sr));bottom:calc(20px + var(--sb))}
+#touch #bPunch{right:calc(96px + var(--sr));bottom:calc(20px + var(--sb))}
+#touch #bBoost{left:calc(18px + var(--sl));bottom:calc(176px + var(--sb));width:84px}
+#stick{position:absolute;left:calc(18px + var(--sl));bottom:calc(20px + var(--sb));width:136px;height:136px;border:3px solid #1d232655;background:#fbf6ea55}
+#nub{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;background:var(--teal)}
+@media(max-width:640px){
+  #vitals{width:36vw}
+  #vitals .lab{font-size:14px}
+  #goal{top:calc(146px + var(--st));left:calc(16px + var(--sl));transform:none;text-align:left}
+  #topbtns button{padding:0 8px;font-size:14px}
+  .card{padding:20px}
+}
+@media(max-height:480px){
+  .card{padding:16px 20px}
+  .card h1{font-size:34px}
+  #vitals{width:min(210px,30vw)}
+  #msg{top:19%}
+  #msg b{font-size:26px}
+  #touch button{width:62px;height:62px}
+  #touch #bDown{bottom:calc(14px + var(--sb))}
+  #touch #bPunch{right:calc(88px + var(--sr));bottom:calc(14px + var(--sb))}
+  #touch #bFire{width:84px;height:84px;bottom:calc(84px + var(--sb))}
+  #touch #bCore{right:calc(110px + var(--sr));bottom:calc(84px + var(--sb))}
+  #touch #bUp{right:calc(180px + var(--sr));bottom:calc(84px + var(--sb))}
+  #touch #bBoost{left:calc(166px + var(--sl));bottom:calc(20px + var(--sb))}
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud2d"></canvas>
+<div id="hurt"></div>
+
+<div id="hud" hidden>
+  <div id="vitals">
+    <div class="lab"><span>Suit</span><span id="hpnum">100</span></div>
+    <div id="hpbar"><div id="hpfill"></div></div>
+    <div class="lab" id="corelab"><span>Core blast</span><span id="corenum"></span></div>
+    <div id="cells"></div>
+    <div id="corenote"></div>
+  </div>
+  <div id="goal"><strong id="wave">Wave 1</strong><span id="left"></span></div>
+  <div id="right">
+    <div id="score">0</div>
+    <div id="fly"></div>
+    <div id="topbtns"><button id="tTune">Tune</button><button id="tSound">Sound</button><button id="tPause">Pause</button></div>
+  </div>
+  <div id="msg"><b></b><span></span></div>
+  <div id="touch">
+    <div id="stick"><div id="nub"></div></div>
+    <button id="bBoost">Boost</button>
+    <button id="bUp">Up</button><button id="bDown">Down</button>
+    <button id="bFire">Fire</button><button id="bCore">Core</button><button id="bPunch">Punch</button>
+  </div>
+</div>
+
+<div id="menu" class="panel"><div class="card">
+  <h1>Kestrel</h1>
+  <p id="intro">Fly the suit, clear the targets, and save the core blast for when you need it.</p>
+  <dl class="keys mouse">
+    <dt>Mouse</dt><dd>Look and aim</dd>
+    <dt>W A S D</dt><dd>Move</dd>
+    <dt>Space / C</dt><dd>Fly up / down</dd>
+    <dt>Shift</dt><dd>Boost where you look</dd>
+    <dt>Left click</dt><dd>Hand blasters, unlimited</dd>
+    <dt>Right click or E</dt><dd>Hold for the core blast, limited</dd>
+    <dt>F</dt><dd>Punch, lunges at a close enemy</dd>
+    <dt>T / Esc</dt><dd>Tune the game / pause</dd>
+  </dl>
+  <dl class="keys finger">
+    <dt>Left stick</dt><dd>Move</dd>
+    <dt>Drag right side</dt><dd>Look and aim, also while holding Fire</dd>
+    <dt>Boost</dt><dd>Tap to switch on, flies where you look</dd>
+    <dt>Core</dt><dd>Hold for the big blast, limited</dd>
+  </dl>
+  <div class="row"><button id="start" class="go">Start</button></div>
+  <p class="note" id="best"></p>
+</div></div>
+
+<div id="pause" class="panel" hidden><div class="card">
+  <h2>Paused</h2>
+  <div class="row"><button id="resume" class="go">Resume</button><button id="pTune">Tune</button><button id="pRestart">Restart</button></div>
+</div></div>
+
+<div id="dead" class="panel" hidden><div class="card">
+  <h2>Suit down</h2>
+  <p id="result"></p>
+  <div class="row"><button id="again" class="go">Try again</button><button id="dTune">Tune</button></div>
+</div></div>
+
+<div id="tune" class="panel" hidden><div class="card">
+  <h2>Tune the game</h2>
+  <p>Changes apply straight away and stay on this device.</p>
+  <div id="sliders"></div>
+  <strong>Jump to wave</strong>
+  <div id="waves"></div>
+  <div class="row"><button id="tuneDone" class="go">Done</button><button id="tuneCopy">Copy settings</button><button id="tuneReset">Reset</button></div>
+</div></div>
+
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
