@@ -13,8 +13,10 @@ const TUNE = [
   ['coreDmg',    'Core blast damage',        200, 2400, 50, 1200],
   ['drain',      'Weak time after a blast',  0, 6, .5, 2.5],
   ['enemyDmg',   'Enemy damage',             2, 30, 1, 8],
+  ['shake',      'Camera shake',             0, 1.5, .1, 1],
 ];
-const DEF = Object.fromEntries(TUNE.map(t => [t[0], t[5]])); DEF.noDamage = false;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const DEF = Object.fromEntries(TUNE.map(t => [t[0], t[5]])); DEF.noDamage = false; DEF.lessFlash = calm; if (calm) DEF.shake = .2;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
 const CFG = { ...DEF, ...load('kestrel.tune', {}) };
@@ -190,7 +192,8 @@ function pop(p, size, color, d = .3) {
   e.m.position.copy(p); e.m.material.color.set(color); e.m.rotation.set(rand(0, 3), rand(0, 3), 0); e.t = 0; e.d = d; e.s = size; e.m.visible = true;
 }
 function burst(p, size, color) { pop(p, size, color); for (let i = 0; i < 6 + size * 2; i++) chip(p, i % 3 ? MAT.dark.color : MAT.orange.color, 9 + size, rand(.3, .9)) }
-let shake = 0;
+let shake = 0, freeze = 0, clock = 0;
+const hitStop = t => freeze = Math.max(freeze, t);     // a very short pause that gives big impacts weight
 function stepFx(dt) {
   chips.forEach((c, i) => {
     if (c.life <= 0) return;
@@ -200,8 +203,7 @@ function stepFx(dt) {
     chipMesh.setMatrixAt(i, M.compose(c.p, Q.setFromEuler(E.set(c.r, c.r * .7, 0)), V(s, s, s)));
   });
   chipMesh.instanceMatrix.needsUpdate = true;
-  for (const e of pops) if (e.m.visible) { e.t += dt / e.d; if (e.t >= 1) { e.m.visible = false; continue } e.m.scale.setScalar(e.s * (.4 + e.t * 1.1)); e.m.material.opacity = (1 - e.t) * .8 }
-  shake = Math.max(0, shake - dt * 2.2);
+  for (const e of pops) if (e.m.visible) { e.t += dt / e.d; if (e.t >= 1) { e.m.visible = false; continue } e.m.scale.setScalar(e.s * (.4 + e.t * 1.1)); e.m.material.opacity = (1 - e.t) * (CFG.lessFlash ? .3 : .8) }
 }
 
 /* ---------- The suit: an original boxy flyer ---------- */
@@ -226,7 +228,7 @@ const chargeCube = new THREE.Mesh(CUBE, flat(0x1f5bff, { transparent: true, opac
 /* ---------- State ---------- */
 let mode = 'menu', time = 0;                          // menu, play, pause, dead
 const P = { pos: V(0, 1.7, 0), vel: V(), yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, boosting: false, wantBoost: false,
-  fireCd: 0, hand: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, cells: 3, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: false, beamHurt: 0, score: 0, kills: 0, lunge: 0 };
+  fireCd: 0, hand: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, cells: 3, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: false, beamHurt: 0, score: 0, kills: 0, lunge: 0, shots: 0, hits: 0, blasts: 0, t: 0 };
 const HALF = { x: .8, y: 1.65, z: .8 };
 let foes = [], bolts = [], wave = 0, waveGap = 0, locked = null, aimPt = V(), hitMark = 0, hitKill = false, msgT = 0;
 const fwd = V(), right = V(), flatF = V(), camPos = V(0, 6, 12);
@@ -236,7 +238,7 @@ function say(big, small = '', t = 2.6) { $('msg').firstChild.textContent = big; 
 
 /* ---------- Input ---------- */
 const key = {}, btn = { fire: false, core: false }, tch = { x: 0, y: 0, up: false, down: false, boost: false, fire: false, core: false };
-let captured = false, lockWorked = false, mx = 0, my = 0, mouseIn = false;
+let captured = false, freedAt = -999, mx = 0, my = 0, mouseIn = false;
 const canvas = $('gl');
 function grab() {
   if (isTouch || !canvas.requestPointerLock) return;
@@ -244,7 +246,7 @@ function grab() {
 }
 document.addEventListener('pointerlockchange', () => {
   captured = document.pointerLockElement === canvas;
-  if (captured) lockWorked = true; else if (mode === 'play') pause();
+  if (!captured && mode === 'play' && performance.now() - freedAt > 400) pause();   // Esc released the mouse. Ignore a release the game asked for itself
 });
 const turn = (dx, dy, k) => {
   const heavy = P.core === 'firing' ? .35 : 1;
@@ -345,7 +347,7 @@ function stepPlayer(dt) {
     if (f.dead) P.lunge = 0;
     else if (d.length() < reach + .8) {
       P.lunge = 0; P.vel.multiplyScalar(-.15); f.vel.addScaledVector(d.normalize(), 30); shake = Math.max(shake, .35);
-      pop(f.pos.clone().addScaledVector(d, -f.r), 3, 0xffffff, .18); noise(.16, 900, .35); tone(160, 60, .14, .2); hurtFoe(f, 60, 'punch');
+      pop(f.pos.clone().addScaledVector(d, -f.r), 3, 0xffffff, .18); noise(.16, 900, .35); tone(160, 60, .14, .2); hitStop(.06); hurtFoe(f, 60, 'punch');
     } else P.vel.copy(d.normalize().multiplyScalar(85));
   } else if (P.boosting) {
     want.copy(fwd).multiplyScalar(CFG.boostSpeed).addScaledVector(right, x * CFG.boostSpeed * .35);
@@ -363,7 +365,7 @@ function stepPlayer(dt) {
   if (P.ground && !P.boosting && !up) P.flying = false;
 
   if (P.boosting && P.vel.length() > 50) for (const f of [...foes]) if (time > f.ramAt && f.pos.distanceTo(P.pos) < f.r + 1.8) {
-    f.ramAt = time + .6; shake = Math.max(shake, .4); noise(.2, 700, .35); f.vel.addScaledVector(P.vel, .4); hurtFoe(f, 40, 'ram');
+    f.ramAt = time + .6; shake = Math.max(shake, .4); noise(.2, 700, .35); f.vel.addScaledVector(P.vel, .4); hitStop(.045); hurtFoe(f, 40, 'ram');
   }
   if (time - P.hurtAt > 5 && P.hp < 100) P.hp = Math.min(100, P.hp + 7 * dt);
   P.fireCd -= dt; P.punchCd -= dt; P.armT -= dt; P.punchT -= dt; P.drained = Math.max(0, P.drained - dt);
@@ -384,7 +386,7 @@ function stepCam(dt) {
   let d = rayWorld(pivot, back, camDist + .5).t - .5; d = clamp(d, .4, camDist);
   camPos.copy(pivot).addScaledVector(back, d); camPos.y = Math.max(.5, camPos.y);
   cam.position.copy(camPos); cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
-  if (shake > 0) { const s = shake * shake * .5; cam.position.x += rand(-s, s); cam.position.y += rand(-s, s); cam.rotation.z += rand(-s, s) * .06 }
+  if (shake > 0) { const s = shake * shake * CFG.shake, t = clock * 34; cam.position.addScaledVector(right, Math.sin(t * 1.7) * s * .32); cam.position.y += Math.sin(t * 2.3) * s * .26; cam.rotation.z += Math.sin(t * 1.1) * s * .022 }
   const portrait = W < H ? 14 : 0, f = 68 + portrait + clamp((P.vel.length() - 30) / 50, 0, 1) * 16 - (P.core === 'charging' ? 8 * P.coreT / CHARGE : 0);
   if (Math.abs(f - cam.fov) > .05) { cam.fov += (f - cam.fov) * ease(6, dt); cam.updateProjectionMatrix() }
   suit.visible = d > 1.6; cam.updateMatrixWorld();
@@ -418,7 +420,7 @@ const handPos = i => arms[i].localToWorld(HAND.clone());
 function stepWeapons(dt) {
   const fire = btn.fire || tch.fire, core = btn.core || key.KeyE || tch.core;
   if (fire && P.fireCd <= 0 && P.core === 'idle' && P.lunge <= 0) {
-    P.fireCd = 1 / (CFG.fireRate * (P.drained > 0 ? .5 : 1)); P.hand ^= 1; P.armT = .7;
+    P.fireCd = Math.max(P.fireCd, -dt) + 1 / (CFG.fireRate * (P.drained > 0 ? .5 : 1)); P.hand ^= 1; P.armT = .7; P.shots++;   // keep the leftover time, so a slow device fires just as fast
     const from = P.pos.clone().addScaledVector(right, P.hand ? .85 : -.85).addScaledVector(fwd, 1.3); from.y += .7;
     const dir = aimPt.clone().sub(from).normalize(); if (dir.dot(fwd) < .2) dir.copy(fwd);
     shoot(from, dir, BOLT, true, CFG.blastDmg); pop(from, .9, 0x8fb0ff, .09); tone(820 + P.hand * 90, 230, .09, .07);
@@ -433,7 +435,7 @@ function stepWeapons(dt) {
   } else if (P.core === 'charging') {
     P.coreT += dt; P.armT = 0;
     if (!core) { P.core = 'idle'; tone(300, 80, .15, .08) }            // letting go early costs nothing
-    else if (P.coreT >= CHARGE) { P.core = 'firing'; P.coreT = 0; P.latch = true; P.cells--; drawCells(); shake = 1; noise(1.4, 2600, .5); tone(75, 45, BEAM, .35, 'sawtooth'); hum = 1 }
+    else if (P.coreT >= CHARGE) { P.core = 'firing'; P.coreT = 0; P.latch = true; P.cells--; P.blasts++; drawCells(); shake = 1; noise(1.4, 2600, .5); tone(75, 45, BEAM, .35, 'sawtooth'); hum = 1 }
   } else {
     P.coreT += dt; shake = Math.max(shake, .55);
     const from = P.pos.clone().addScaledVector(fwd, .6); from.y += .5;
@@ -462,7 +464,7 @@ function stepBolts(dt) {
     else { const k = raySphere(b.p, b.d, P.pos, 1.45, t); if (k < Infinity) { t = k; me = true } }
     const at = b.p.clone().addScaledVector(b.d, t); b.life -= dt;
     if (foe || me || w.hit || w.ground) {
-      if (foe) { hurtFoe(foe, b.dmg, 'blaster'); pop(at, 1.5, 0xffffff, .12) }
+      if (foe) { P.hits++; hurtFoe(foe, b.dmg, 'blaster'); pop(at, 1.5, 0xffffff, .12) }
       else if (me) hurtMe(b.dmg);
       else { pop(at, 1.1, b.mine ? 0x8fb0ff : 0xff9a6a, .14); if (b.mine && w.hit && w.hit.kind === 'crate' && (w.hit.hp -= b.dmg) <= 0) breakBlock(w.hit) }
       dropBolt(i);
@@ -472,7 +474,7 @@ function stepBolts(dt) {
 }
 function hurtMe(d) {
   if (mode !== 'play') return;
-  P.hurtAt = time; $('hurt').style.opacity = .85; shake = Math.max(shake, .4); noise(.2, 800, .3); tone(200, 70, .2, .14);
+  P.hurtAt = time; $('hurt').style.opacity = CFG.lessFlash ? .35 : .85; shake = Math.max(shake, .4); noise(.2, 800, .3); tone(200, 70, .2, .14);
   if (CFG.noDamage) return;
   P.hp -= d; if (P.hp <= 0) die();
 }
@@ -498,7 +500,7 @@ function hurtFoe(f, d, how) {
   if (how !== 'core') tone(1300, 900, .03, .04);
   if (f.hp > 0) return;
   f.dead = true; foes.splice(foes.indexOf(f), 1); scene.remove(f.m); f.skin.dispose(); f.eye.dispose();
-  burst(f.pos, f.r * 2.4, 0xffb48c); if (f.kind === 'heavy') { burst(f.pos, 18, 0xffffff); shake = 1 }
+  burst(f.pos, f.r * 2.4, 0xffb48c); if (f.kind === 'heavy') { burst(f.pos, 18, 0xffffff); shake = 1; hitStop(.12) }
   noise(f.kind === 'heavy' ? 1 : .35, 1400, .4); P.score += f.pts; P.kills++;
   if (how !== 'core' && P.cells < CFG.cells) {          // core kills never refill the core
     P.refill += f.worth;
@@ -509,7 +511,7 @@ function hurtFoe(f, d, how) {
 const tmp = V();
 function stepFoes(dt) {
   for (const f of foes) {
-    f.flash -= dt; f.skin.emissive.setHex(f.flash > 0 ? 0xbbbbbb : 0);
+    f.flash -= dt; f.skin.emissive.setHex(f.flash > 0 ? (CFG.lessFlash ? 0x3a3a3a : 0xbbbbbb) : 0);
     tmp.copy(P.pos).sub(f.pos); const dist = tmp.length(), see = f.kind !== 'target' && dist < 130 && sees(f.pos, P.pos);
     if (f.kind === 'target') { f.top.rotation.y = Math.atan2(tmp.x, tmp.z); f.m.position.y = f.pos.y + Math.sin(time * 1.6 + f.seed) * .3; f.vel.multiplyScalar(1 - ease(5, dt)); continue }
     if (f.kind === 'drone' || f.kind === 'heavy') {
@@ -635,12 +637,12 @@ function drawHud(dt) {
 }
 
 /* ---------- Game flow ---------- */
-const show = id => { for (const p of ['menu', 'pause', 'dead', 'tune']) $(p).hidden = p !== id; $('hud').hidden = !(mode === 'play' || mode === 'pause') };
-const free = () => { if (document.pointerLockElement) document.exitPointerLock() };
+const show = id => { for (const p of ['menu', 'pause', 'dead', 'tune']) $(p).hidden = p !== id; $('hud').hidden = !(mode === 'play' || mode === 'pause'); if (mode === 'play' && document.activeElement) document.activeElement.blur() };
+const free = () => { freedAt = performance.now(); if (document.pointerLockElement) document.exitPointerLock() };
 function clearFoes() { foes.forEach(f => scene.remove(f.m)); foes = []; while (bolts.length) dropBolt(0) }
 function begin(at = 1) {
   audioOn(); clearFoes(); buildWorld(); letGo(); tch.boost = false; $('bBoost').classList.remove('on');
-  Object.assign(P, { yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, fireCd: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, lunge: 0, cells: CFG.cells, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: true, score: 0, kills: 0 });
+  Object.assign(P, { yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, fireCd: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, lunge: 0, cells: CFG.cells, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: true, score: 0, kills: 0, shots: 0, hits: 0, blasts: 0, t: 0 }); freeze = shake = 0;
   P.pos.set(0, HALF.y, 0); P.vel.set(0, 0, 0); beam.visible = false; mode = 'play'; show(''); drawCells(); startWave(at); grab();
 }
 function pause() { if (mode !== 'play') return; mode = 'pause'; letGo(); show('pause'); free() }
@@ -648,7 +650,8 @@ function resume() { audioOn(); mode = 'play'; P.latch = true; show(''); drawCell
 function die() {
   mode = 'dead'; burst(P.pos, 7, 0xffffff); noise(.9, 900, .5); suit.visible = false; beam.visible = chargeCube.visible = false; free(); letGo();
   const best = Math.max(P.score, load('kestrel.best', 0)); save('kestrel.best', best);
-  $('result').textContent = `You reached wave ${wave} with ${P.score} points and ${P.kills} kills. Best score: ${best}.`; show('dead');
+  $('result').textContent = `You reached wave ${wave} with ${P.score} points. Best score: ${best}.`;
+  $('stats').innerHTML = [['Time', `${Math.floor(P.t / 60)}:${String(Math.floor(P.t % 60)).padStart(2, '0')}`], ['Kills', P.kills], ['Blaster hits', P.shots ? Math.round(P.hits / P.shots * 100) + '%' : 'none fired'], ['Core blasts used', P.blasts]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join(''); show('dead');
 }
 let tuneBack = 'menu';
 function openTune() { if (mode === 'play') { mode = 'pause'; letGo(); free() } tuneBack = mode === 'menu' ? 'menu' : mode === 'dead' ? 'dead' : 'pause'; drawTune(); show('tune') }
@@ -656,17 +659,19 @@ function closeTune() { save('kestrel.tune', CFG); drawCells(); show(tuneBack) }
 const nice = v => String(+(+v).toFixed(2));
 function drawTune() {
   $('sliders').innerHTML = TUNE.map(([k, name, a, b, s]) => `<label for="s_${k}"><span>${name}</span><input id="s_${k}" type="range" min="${a}" max="${b}" step="${s}" value="${+CFG[k]}"><output id="o_${k}">${nice(CFG[k])}</output></label>`).join('')
-    + `<label for="s_no"><span>Take no damage</span><input id="s_no" type="checkbox" ${CFG.noDamage ? 'checked' : ''}><output></output></label>`;
+    + `<div class="checks"><label for="s_no"><input id="s_no" type="checkbox" ${CFG.noDamage ? 'checked' : ''}>Take no damage</label><label for="s_fl"><input id="s_fl" type="checkbox" ${CFG.lessFlash ? 'checked' : ''}>Fewer flashes</label></div>`;
   for (const [k] of TUNE) $('s_' + k).oninput = e => { CFG[k] = +e.target.value; $('o_' + k).textContent = nice(CFG[k]) };
-  $('s_no').onchange = e => CFG.noDamage = e.target.checked;
+  $('s_no').onchange = e => CFG.noDamage = e.target.checked; $('s_fl').onchange = e => CFG.lessFlash = e.target.checked;
   $('waves').innerHTML = [1, 2, 3, 4, 5, 6, 8, 10].map(n => `<button data-n="${n}" aria-label="Wave ${n}">${n}</button>`).join('');
 }
 $('waves').onclick = e => { const n = +e.target.dataset.n; if (n) { save('kestrel.tune', CFG); begin(n) } };
 $('tuneDone').onclick = closeTune;
 $('tuneReset').onclick = () => { Object.assign(CFG, DEF); save('kestrel.tune', CFG); drawTune() };
 $('tuneCopy').onclick = async e => { const b = e.currentTarget; let ok = true; try { await navigator.clipboard.writeText(JSON.stringify(CFG)) } catch { ok = false } b.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => b.textContent = 'Copy settings', 1400) };
-function toggleSound() { muted = !muted; save('kestrel.muted', muted); if (out) out.gain.value = muted ? 0 : .5; $('tSound').textContent = muted ? 'Muted' : 'Sound' }
-$('tSound').textContent = muted ? 'Muted' : 'Sound';
+function toggleSound() { muted = !muted; save('kestrel.muted', muted); if (out) out.gain.value = muted ? 0 : .5; soundLabel() }
+const keyed = (s, k) => isTouch ? s : `${s} (${k})`;     // the mouse is busy aiming, so on a computer these work by key
+function soundLabel() { $('tSound').textContent = keyed(muted ? 'Muted' : 'Sound', 'M') }
+soundLabel(); $('tTune').textContent = keyed('Tune', 'T'); $('tPause').textContent = keyed('Pause', 'P');
 $('start').onclick = () => begin(1); $('again').onclick = () => begin(1); $('pRestart').onclick = () => begin(1);
 $('resume').onclick = resume; $('pTune').onclick = $('dTune').onclick = $('tTune').onclick = openTune; $('tPause').onclick = pause;
 $('tSound').onclick = e => { toggleSound(); e.currentTarget.blur() };
@@ -674,8 +679,10 @@ $('tSound').onclick = e => { toggleSound(); e.currentTarget.blur() };
 
 /* ---------- Loop ---------- */
 function step(dt) {
+  const real = dt; clock += real; shake = Math.max(0, shake - real * 2.2);
+  if (freeze > 0 && mode !== 'pause') { freeze = Math.max(0, freeze - real); dt *= .06 }
   time += dt;
-  if (mode === 'play') { stepPlayer(dt); stepCam(dt); stepAim(); stepWeapons(dt); stepFoes(dt); stepBolts(dt); if (mode === 'play') { stepWaves(dt); poseSuit(dt) } }
+  if (mode === 'play') { P.t += dt; stepPlayer(dt); stepCam(dt); stepAim(); stepWeapons(dt); stepFoes(dt); stepBolts(dt); if (mode === 'play') { stepWaves(dt); poseSuit(dt) } }
   if (mode !== 'pause') stepFx(dt);
   if (mode === 'menu') {                                  // the suit hovers beside the menu
     P.pos.set(0, 9 + Math.sin(time) * .4, 0); P.vel.set(0, 0, 0); P.flying = true; P.yaw = Math.PI + .55 + Math.sin(time * .3) * .35;
@@ -683,7 +690,7 @@ function step(dt) {
     cam.position.set(W > 800 ? -2.4 : 0, 9.6, W > 800 ? 7.4 : 11); cam.rotation.set(-.04, 0, 0);
     sun.target.position.set(0, 0, 0); sun.position.set(90, 190, 60);
   }
-  if (mode === 'play') drawHud(dt); else if (mode === 'dead' || mode === 'menu') g.clearRect(0, 0, W, H);
+  if (mode === 'play') drawHud(real); else if (mode === 'dead' || mode === 'menu') g.clearRect(0, 0, W, H);
 }
 let last = 0, slow = 0, frames = 0;
 function frame(t) {
@@ -695,5 +702,5 @@ function frame(t) {
   }
 }
 buildWorld(); drawCells(); show('menu'); requestAnimationFrame(frame);
-window.KESTREL = { P, CFG, step, begin, spawn, get foes() { return foes }, get bolts() { return bolts }, get blocks() { return blocks }, get mode() { return mode }, get wave() { return wave }, clearFoes };
+window.KESTREL = { P, CFG, step, begin, spawn, get foes() { return foes }, get bolts() { return bolts }, get blocks() { return blocks }, get mode() { return mode }, get freeze() { return freeze }, get shake() { return shake }, get wave() { return wave }, clearFoes };
 }
