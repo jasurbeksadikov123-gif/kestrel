@@ -66,7 +66,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 #sliders .checks{display:flex;flex-wrap:wrap;gap:4px 24px;grid-column:1/-1}
 #sliders .checks label{display:flex;gap:8px;min-height:32px}
 #sliders input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:var(--blue)}
-@media(min-width:900px) and (max-height:760px){#tune .card{width:min(880px,100%)}#sliders{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 36px}}
+@media(min-width:900px) and (max-height:760px){#tune .card{width:min(880px,100%)}#sliders{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px 36px;margin-bottom:8px}
+  #tune .card{padding:16px 28px}#tune h2{font-size:28px;margin-bottom:4px}#tune p{margin-bottom:8px}#jump{display:flex;align-items:center;gap:14px}#waves{margin:0 0 10px}}
+#feel{display:flex;gap:6px;margin:0 0 10px}
+#feel button{flex:1;max-width:150px;min-height:44px;background:#e9deca}
+#feel button[aria-pressed=true]{background:var(--teal);color:#fff}
 #waves{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 18px}
 #waves button{width:44px;height:44px;background:#e9deca}
 
@@ -171,10 +175,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 
 <div id="tune" class="panel" hidden><div class="card">
   <h2>Tune the game</h2>
-  <p>Changes apply straight away and stay on this device.</p>
+  <p>Pick a style, then adjust anything. It stays on this device.</p>
+  <div id="feel"></div>
   <div id="sliders"></div>
-  <strong>Jump to wave</strong>
-  <div id="waves"></div>
+  <div id="jump"><strong>Jump to wave</strong><div id="waves"></div></div>
   <div class="row"><button id="tuneDone" class="go">Done</button><button id="tuneCopy">Copy settings</button><button id="tuneReset">Reset</button></div>
 </div></div>
 

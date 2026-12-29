@@ -9,10 +9,11 @@ const TUNE = [
   ['fireRate',   'Blaster shots a second',   2, 14, 1, 7],
   ['blastDmg',   'Blaster damage',           4, 40, 1, 10],
   ['cells',      'Core blasts you can hold', 1, 5, 1, 3],
-  ['refill',     'Kills to refill one',      2, 25, 1, 8],
-  ['coreDmg',    'Core blast damage',        200, 2400, 50, 1200],
+  ['refill',     'Kills to refill one',      2, 25, 1, 10],
+  ['coreDmg',    'Core blast damage',        200, 3000, 50, 1800],
   ['drain',      'Weak time after a blast',  0, 6, .5, 2.5],
-  ['enemyDmg',   'Enemy damage',             2, 30, 1, 8],
+  ['enemyDmg',   'Enemy damage',             2, 30, 1, 9],
+  ['enemyRate',  'Enemy attack speed',       .4, 2, .1, 1],
   ['shake',      'Camera shake',             0, 1.5, .1, 1],
 ];
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -20,9 +21,19 @@ const DEF = Object.fromEntries(TUNE.map(t => [t[0], t[5]])); DEF.noDamage = fals
 /* Saved settings keep their first "kestrel." keys, so nobody loses them after the rename. */
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
-const CFG = { ...DEF, ...load('kestrel.tune', {}) };
+/* Only changed values are saved, so new defaults reach everyone. Older saves held every value: keep what the player really changed. */
+const FIRST = { flySpeed: 28, boostSpeed: 80, look: 1, aimHelp: 1, fireRate: 7, blastDmg: 10, cells: 3, refill: 8, coreDmg: 1200, drain: 2.5, enemyDmg: 8, shake: DEF.shake, noDamage: false, lessFlash: calm };
+const changed = (c, base) => Object.fromEntries(Object.entries(c).filter(([k, v]) => k in DEF && v !== base[k]));
+const CFG = { ...DEF, ...load('temir.tune', null) ?? changed(load('kestrel.tune', {}), FIRST) };
+const keep = () => save('temir.tune', changed(CFG, DEF));
+const FEEL = {                                          // one-tap styles to compare
+  Calm: { flySpeed: 22, boostSpeed: 60, look: .8, aimHelp: 1.75, enemyDmg: 6, enemyRate: .7 },
+  Normal: {},
+  Fast: { flySpeed: 38, boostSpeed: 115, aimHelp: 1.25, fireRate: 9, enemyDmg: 10, enemyRate: 1.3 },
+};
+const feelKeys = [...new Set(Object.values(FEEL).flatMap(Object.keys))];
 
-const RUN = 15, GRAV = 42, BOLT = 230, EBOLT = 50, EDGE = 270, CEIL = 150;
+const RUN = 15, GRAV = 42, BOLT = 230, EBOLT = 62, EDGE = 270, CEIL = 150;
 const CHARGE = .8, BEAM = 1.2, BEAM_R = 3.2;
 
 const $ = id => document.getElementById(id);
@@ -368,7 +379,7 @@ function stepPlayer(dt) {
   if (P.boosting && P.vel.length() > 50) for (const f of [...foes]) if (time > f.ramAt && f.pos.distanceTo(P.pos) < f.r + 1.8) {
     f.ramAt = time + .6; shake = Math.max(shake, .4); noise(.2, 700, .35); f.vel.addScaledVector(P.vel, .4); hitStop(.045); hurtFoe(f, 40, 'ram');
   }
-  if (time - P.hurtAt > 5 && P.hp < 100) P.hp = Math.min(100, P.hp + 7 * dt);
+  if (time - P.hurtAt > 5 && P.hp < 100) P.hp = Math.min(100, P.hp + 5 * dt);
   P.fireCd -= dt; P.punchCd -= dt; P.armT -= dt; P.punchT -= dt; P.drained = Math.max(0, P.drained - dt);
 }
 function punch() {
@@ -482,8 +493,11 @@ function hurtMe(d) {
 
 /* ---------- Targets and enemies ---------- */
 const KIND = {
-  target: { hp: 20, r: 2.2, pts: 50, worth: 1 }, drone: { hp: 40, r: 2, pts: 100, worth: 1 },
-  sentry: { hp: 90, r: 2.6, pts: 150, worth: 1 }, heavy: { hp: 900, r: 5.2, pts: 600, worth: 3 },
+  /* rest: seconds between attacks. warn: how long the eye glows white first. shots x fan: bolts per attack. hit: damage multiplier. */
+  target: { hp: 20, r: 2.2, pts: 50, worth: 1 },
+  drone:  { hp: 40, r: 2, pts: 100, worth: 1, rest: [1.1, 2.1], warn: .4, burst: 1, fan: 1, hit: 1 },
+  sentry: { hp: 90, r: 2.6, pts: 150, worth: 1, rest: [1.6, 2.6], warn: .45, burst: 3, fan: 1, hit: 1 },
+  heavy:  { hp: 1400, r: 5.2, pts: 600, worth: 3, rest: [1.5, 2.4], warn: .7, burst: 3, fan: 5, hit: 1.6 },
 };
 function spawn(kind, pos) {
   const k = KIND[kind], m = new THREE.Group(), skin = lam(0x2b3236), eye = flat(0xff5a1a), top = new THREE.Group(); m.add(top);
@@ -492,7 +506,7 @@ function spawn(kind, pos) {
   if (kind === 'sentry') { box(3.6, 1.4, 3.6, skin, 0, -1.6, 0, m); box(2.6, 2, 2.6, skin, 0, .3, 0, top); box(.7, .7, 2.6, skin, -.7, .4, 1.8, top); box(.7, .7, 2.6, skin, .7, .4, 1.8, top); box(1.8, .4, .2, eye, 0, 1, 1.35, top) }
   if (kind === 'heavy') { box(7, 7, 6, skin, 0, 0, 0, top); box(5, 1.1, .4, eye, 0, 1.6, 3.1, top); box(3, 4, 5, skin, -5, .4, .6, top); box(3, 4, 5, skin, 5, .4, .6, top); box(1.6, 1.6, .4, eye, -5, .4, 3.2, top); box(1.6, 1.6, .4, eye, 5, .4, 3.2, top); box(4, 1.6, 4, skin, 0, -4.2, 0, top) }
   m.position.copy(pos); scene.add(m);
-  foes.push({ kind, ...k, max: k.hp, pos: pos.clone(), vel: V(), m, top, skin, eye, cd: rand(1.5, 3.5), wind: 0, shots: 0, flash: 0, ramAt: 0, orbit: Math.random() < .5 ? -1 : 1, alt: rand(4, 20), dist: rand(28, 48), seed: rand(0, 99), dead: false });
+  foes.push({ kind, ...k, max: k.hp, pos: pos.clone(), vel: V(), m, top, skin, eye, cd: rand(1.5, 3.2), wind: 0, shots: 0, fresh: true, flash: 0, ramAt: 0, orbit: Math.random() < .5 ? -1 : 1, alt: rand(4, 20), dist: rand(28, 48), seed: rand(0, 99), dead: false });
   pop(pos, k.r * 3, 0xff9a6a, .4);
 }
 function hurtFoe(f, d, how) {
@@ -532,17 +546,18 @@ function stepFoes(dt) {
     f.m.position.copy(f.pos); f.top.lookAt(tmp.copy(P.pos).setY(f.kind === 'heavy' ? f.pos.y + (P.pos.y - f.pos.y) * .4 : P.pos.y));
     /* Every attack is announced: the eye turns white just before the shot. */
     if (f.wind > 0) {
-      f.wind -= dt; f.eye.color.setHex(0xffffff);
+      f.wind -= dt * CFG.enemyRate; f.eye.color.setHex(0xffffff);
       if (f.wind <= 0) {
-        const lead = P.pos.clone().addScaledVector(P.vel, dist / EBOLT * rand(.2, .75)), n = f.kind === 'heavy' ? 5 : 1;
+        const lead = P.pos.clone().addScaledVector(P.vel, dist / EBOLT * rand(.4, 1)), n = f.fan;
+        if (f.fresh) { f.fresh = false; lead.x += f.orbit * 7; lead.y += 4 }          // the first shot is a near miss, so you learn where it came from
         for (let i = 0; i < n; i++) {
           const o = f.pos.clone(), d = lead.clone().sub(o).normalize(); if (n > 1) { const a = (i - 2) * .11, c = Math.cos(a), s = Math.sin(a); d.set(d.x * c - d.z * s, d.y + rand(-.05, .05), d.x * s + d.z * c).normalize() }
-          o.addScaledVector(d, f.r + .4); shoot(o, d, EBOLT, false, CFG.enemyDmg);
+          o.addScaledVector(d, f.r + .4); shoot(o, d, EBOLT, false, CFG.enemyDmg * f.hit);
         }
         tone(300, 120, .14, clamp(9 / dist, .02, .12)); f.shots--;
-        f.eye.color.setHex(0xff5a1a); if (f.shots > 0) f.wind = .16; else f.cd = f.kind === 'drone' ? rand(1.7, 3) : rand(2, 3.2);
+        f.eye.color.setHex(0xff5a1a); if (f.shots > 0) f.wind = f.kind === 'heavy' ? .32 : .16; else f.cd = rand(...f.rest);
       }
-    } else if ((f.cd -= dt) <= 0 && see) { f.wind = f.kind === 'heavy' ? .7 : .4; f.shots = f.kind === 'drone' ? 1 : f.kind === 'sentry' ? 3 : 2 }
+    } else if ((f.cd -= dt * CFG.enemyRate) <= 0 && see) { f.wind = f.warn; f.shots = f.burst }
   }
 }
 const tops = () => blocks.filter(b => b.kind === 'plat' || (b.kind === 'tower' && b.max.y < 60 && b.max.x - b.min.x > 10 && b.max.z - b.min.z > 10)).sort(() => Math.random() - .5);
@@ -554,7 +569,7 @@ const frontSpot = i => {                                // the first targets are
   for (let k = 0; k < 40; k++) { const p = V((i - 1.5) * 11 + rand(-3, 3), 4 + i % 2 * 5 + k * .5, -rand(26, 46)); if (sees(V(0, 3, 0), p) && blocks.every(b => rayBox(p, DOWN, b.min, b.max, .01, 3) === Infinity)) return p }
   return freeSpot(25, 60, 3, 8, 3);
 };
-const PLAN = n => n === 1 ? { target: 10 } : n === 2 ? { drone: 4 } : n === 3 ? { drone: 4, sentry: 2 } : n === 4 ? { heavy: 1, drone: 3 }
+const PLAN = n => n === 1 ? { target: 10 } : n === 2 ? { drone: 4 } : n === 3 ? { drone: 5, sentry: 2 } : n === 4 ? { heavy: 1, drone: 4 }
   : { drone: Math.min(12, n), sentry: Math.min(6, n - 3), heavy: Math.min(4, Math.floor((n - 2) / 2)) };
 const TIP = { 1: 'Shoot the orange targets', 2: 'Drones shoot back. Their eye turns white first', 3: 'Sentries are waiting on the rooftops', 4: 'A heavy is here. This is what the core blast is for' };
 function startWave(n) {
@@ -571,7 +586,7 @@ function startWave(n) {
 }
 function stepWaves(dt) {
   if (foes.length) return;
-  if (!waveGap) { waveGap = 3.5; P.hp = Math.min(100, P.hp + 40); P.score += wave * 100; say('Wave clear', 'Suit repaired', 2.2); tone(520, 1040, .35, .12, 'triangle') }
+  if (!waveGap) { waveGap = 3.5; P.hp = Math.min(100, P.hp + 35); P.score += wave * 100; say('Wave clear', 'Suit repaired', 2.2); tone(520, 1040, .35, .12, 'triangle') }
   else if ((waveGap -= dt) <= 0) startWave(wave + 1);
 }
 
@@ -656,18 +671,21 @@ function die() {
 }
 let tuneBack = 'menu';
 function openTune() { if (mode === 'play') { mode = 'pause'; letGo(); free() } tuneBack = mode === 'menu' ? 'menu' : mode === 'dead' ? 'dead' : 'pause'; drawTune(); show('tune') }
-function closeTune() { save('kestrel.tune', CFG); drawCells(); show(tuneBack) }
+function closeTune() { keep(); drawCells(); show(tuneBack) }
 const nice = v => String(+(+v).toFixed(2));
 function drawTune() {
+  const now = Object.entries(FEEL).find(([, f]) => feelKeys.every(k => CFG[k] === (f[k] ?? DEF[k])));
+  $('feel').innerHTML = Object.keys(FEEL).map(n => `<button data-f="${n}" aria-pressed="${!!now && now[0] === n}">${n}</button>`).join('');
   $('sliders').innerHTML = TUNE.map(([k, name, a, b, s]) => `<label for="s_${k}"><span>${name}</span><input id="s_${k}" type="range" min="${a}" max="${b}" step="${s}" value="${+CFG[k]}"><output id="o_${k}">${nice(CFG[k])}</output></label>`).join('')
     + `<div class="checks"><label for="s_no"><input id="s_no" type="checkbox" ${CFG.noDamage ? 'checked' : ''}>Take no damage</label><label for="s_fl"><input id="s_fl" type="checkbox" ${CFG.lessFlash ? 'checked' : ''}>Fewer flashes</label></div>`;
-  for (const [k] of TUNE) $('s_' + k).oninput = e => { CFG[k] = +e.target.value; $('o_' + k).textContent = nice(CFG[k]) };
+  for (const [k] of TUNE) $('s_' + k).oninput = e => { CFG[k] = +e.target.value; $('o_' + k).textContent = nice(CFG[k]); if (feelKeys.includes(k)) for (const b of $('feel').children) b.setAttribute('aria-pressed', false) };
   $('s_no').onchange = e => CFG.noDamage = e.target.checked; $('s_fl').onchange = e => CFG.lessFlash = e.target.checked;
   $('waves').innerHTML = [1, 2, 3, 4, 5, 6, 8, 10].map(n => `<button data-n="${n}" aria-label="Wave ${n}">${n}</button>`).join('');
 }
-$('waves').onclick = e => { const n = +e.target.dataset.n; if (n) { save('kestrel.tune', CFG); begin(n) } };
+$('waves').onclick = e => { const n = +e.target.dataset.n; if (n) { keep(); begin(n) } };
+$('feel').onclick = e => { const f = FEEL[e.target.dataset.f]; if (!f) return; for (const k of feelKeys) CFG[k] = f[k] ?? DEF[k]; keep(); drawTune() };
 $('tuneDone').onclick = closeTune;
-$('tuneReset').onclick = () => { Object.assign(CFG, DEF); save('kestrel.tune', CFG); drawTune() };
+$('tuneReset').onclick = () => { Object.assign(CFG, DEF); keep(); drawTune() };
 $('tuneCopy').onclick = async e => { const b = e.currentTarget; let ok = true; try { await navigator.clipboard.writeText(JSON.stringify(CFG)) } catch { ok = false } b.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => b.textContent = 'Copy settings', 1400) };
 function toggleSound() { muted = !muted; save('kestrel.muted', muted); if (out) out.gain.value = muted ? 0 : .5; soundLabel() }
 const keyed = (s, k) => isTouch ? s : `${s} (${k})`;     // the mouse is busy aiming, so on a computer these work by key
