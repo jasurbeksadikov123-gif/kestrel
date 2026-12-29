@@ -17,6 +17,7 @@ const TUNE = [
 ];
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DEF = Object.fromEntries(TUNE.map(t => [t[0], t[5]])); DEF.noDamage = false; DEF.lessFlash = calm; if (calm) DEF.shake = .2;
+/* Saved settings keep their first "kestrel." keys, so nobody loses them after the rename. */
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
 const CFG = { ...DEF, ...load('kestrel.tune', {}) };
@@ -702,5 +703,5 @@ function frame(t) {
   }
 }
 buildWorld(); drawCells(); show('menu'); requestAnimationFrame(frame);
-window.KESTREL = { P, CFG, step, begin, spawn, get foes() { return foes }, get bolts() { return bolts }, get blocks() { return blocks }, get mode() { return mode }, get freeze() { return freeze }, get shake() { return shake }, get wave() { return wave }, clearFoes };
+window.GAME = { P, CFG, step, begin, spawn, get foes() { return foes }, get bolts() { return bolts }, get blocks() { return blocks }, get mode() { return mode }, get freeze() { return freeze }, get shake() { return shake }, get wave() { return wave }, clearFoes };
 }
