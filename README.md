@@ -2,7 +2,7 @@
 
 "Iron Guardian" in Uzbek.
 
-An original armored-flyer game: free flight, hand blasters, and a limited core blast.
+An original armored-flyer game: free flight, steady hand beams, and a limited core blast.
 Early draft with plain boxes on a flat map, built to test how it plays.
 
 Static website, no build step and no server code. Upload `index.html`, `game.js` and

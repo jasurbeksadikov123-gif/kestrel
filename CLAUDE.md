@@ -2,11 +2,12 @@
 
 "Iron Guardian" in Uzbek. Use the plain spelling `temir-qoriqchi` in file names and links. Earlier name: Kestrel.
 
-An original armored-flyer browser game: free flight, hand blasters, a limited core blast.
+An original armored-flyer browser game: free flight, steady hand beams, a limited core blast.
 Keep the name, suit and enemies original, not based on existing characters.
 
 - Static site with no build step. `index.html`, `game.js` and `three.min.js` must work from any
   web host and when opened straight from disk.
+- The suit flies on thrusters in the hands and feet only, none on the back.
 - Greybox stage: plain boxes, flat world. Add detail only when asked.
 - Planned, once the draft plays well: a boxy map based on Tashkent.
 - three.js is r149, loaded as a plain script (`THREE` global). The skills in `.claude/skills`

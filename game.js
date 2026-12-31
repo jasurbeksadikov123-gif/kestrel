@@ -6,8 +6,7 @@ const TUNE = [
   ['boostSpeed', 'Boost speed',              40, 160, 5, 80],
   ['look',       'Look sensitivity',         .3, 2.5, .1, 1],
   ['aimHelp',    'Aim help',                 0, 3, .25, 1],
-  ['fireRate',   'Blaster shots a second',   2, 14, 1, 7],
-  ['blastDmg',   'Blaster damage',           4, 40, 1, 10],
+  ['beamDmg',    'Hand beam power',          20, 250, 5, 70],
   ['cells',      'Core blasts you can hold', 1, 5, 1, 3],
   ['refill',     'Kills to refill one',      2, 25, 1, 10],
   ['coreDmg',    'Core blast damage',        200, 3000, 50, 1800],
@@ -23,17 +22,19 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d }
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
 /* Only changed values are saved, so new defaults reach everyone. Older saves held every value: keep what the player really changed. */
 const FIRST = { flySpeed: 28, boostSpeed: 80, look: 1, aimHelp: 1, fireRate: 7, blastDmg: 10, cells: 3, refill: 8, coreDmg: 1200, drain: 2.5, enemyDmg: 8, shake: DEF.shake, noDamage: false, lessFlash: calm };
-const changed = (c, base) => Object.fromEntries(Object.entries(c).filter(([k, v]) => k in DEF && v !== base[k]));
-const CFG = { ...DEF, ...load('temir.tune', null) ?? changed(load('kestrel.tune', {}), FIRST) };
+const changed = (c, base) => Object.fromEntries(Object.entries(c).filter(([k, v]) => v !== base[k]));
+const beamFrom = c => { if (c.fireRate || c.blastDmg) c.beamDmg = 5 * Math.round((c.fireRate ?? 7) * (c.blastDmg ?? 10) / 5); delete c.fireRate; delete c.blastDmg; return c };   // the hand beam replaced single shots
+const CFG = { ...DEF, ...beamFrom(load('temir.tune', null) ?? changed(load('kestrel.tune', {}), FIRST)) };
 const keep = () => save('temir.tune', changed(CFG, DEF));
 const FEEL = {                                          // one-tap styles to compare
   Calm: { flySpeed: 22, boostSpeed: 60, look: .8, aimHelp: 1.75, enemyDmg: 6, enemyRate: .7 },
   Normal: {},
-  Fast: { flySpeed: 38, boostSpeed: 115, aimHelp: 1.25, fireRate: 9, enemyDmg: 10, enemyRate: 1.3 },
+  Fast: { flySpeed: 38, boostSpeed: 115, aimHelp: 1.25, beamDmg: 90, enemyDmg: 10, enemyRate: 1.3 },
 };
 const feelKeys = [...new Set(Object.values(FEEL).flatMap(Object.keys))];
 
-const RUN = 15, GRAV = 42, BOLT = 230, EBOLT = 62, EDGE = 270, CEIL = 150;
+const RUN = 15, GRAV = 42, EBOLT = 62, EDGE = 270, CEIL = 150;
+const HAND_RANGE = 240;
 const CHARGE = .8, BEAM = 1.2, BEAM_R = 3.2;
 
 const $ = id => document.getElementById(id);
@@ -164,7 +165,7 @@ function rayWorld(o, d, len, only) {
 const sees = (a, b) => { const d = b.clone().sub(a), l = d.length(); return rayWorld(a, d.divideScalar(l || 1), l).t >= l - .01 };
 
 /* ---------- Sound, all generated ---------- */
-let ac = null, out = null, muted = load('kestrel.muted', false), hum = null;
+let ac = null, out = null, muted = load('kestrel.muted', false);
 function audioOn() {
   if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; ac = new A(); out = ac.createGain(); out.gain.value = muted ? 0 : .5; out.connect(ac.destination) }
   if (ac.state === 'suspended') ac.resume().catch(() => {});
@@ -226,21 +227,24 @@ box(.42, .62, .1, MAT.bone, -.32, .5, -.36, body); box(.42, .62, .1, MAT.bone, .
 const coreMat = flat(0x1f5bff);
 box(.16, .7, .12, coreMat, 0, .48, -.38, body); box(.16, .7, .1, coreMat, 0, .5, .37, body);   // the core slot shows on the back too
 box(.5, .46, .54, MAT.bone, 0, 1.2, 0, body); box(.52, .13, .1, MAT.blue, 0, 1.22, -.26, body); box(.14, .26, .6, MAT.teal, 0, 1.52, .06, body);
-const fins = [-1, 1].map(s => { const f = limb(s * .42, .72); f.position.z = .42; f.rotation.z = s * .42; box(.3, .95, .24, MAT.bone, 0, -.12, .06, f); box(.22, .2, .18, MAT.dark, 0, -.68, .06, f); return f });
 const arms = [-1, 1].map(s => { const a = limb(s * .82, .78); box(.4, .36, .46, MAT.bone, 0, 0, 0, a); box(.28, .6, .3, MAT.dark, 0, -.42, 0, a); box(.36, .56, .4, MAT.teal, 0, -.92, 0, a); box(.24, .12, .26, MAT.blue, 0, -1.24, 0, a); return a });
 const legs = [-1, 1].map(s => { const l = limb(s * .28, -.52); box(.36, .6, .42, MAT.teal, 0, -.25, 0, l); box(.3, .4, .34, MAT.dark, 0, -.7, 0, l); box(.4, .42, .56, MAT.bone, 0, -1.02, -.04, l); return l });
-const flames = [...legs.map(l => box(.26, 1, .3, MAT.blue, 0, -1.6, 0, l)), ...fins.map(f => box(.16, 1, .14, MAT.blue, 0, -1.6, .06, f))];
+const footJets = legs.map(l => box(.26, 1, .3, MAT.blue, 0, -1.6, 0, l)), handJets = arms.map(a => box(.17, 1, .18, MAT.blue, 0, -1.6, 0, a));   // he flies on hands and feet only
 const HAND = V(0, -1.3, 0), DOWN = V(0, -1, 0);
 const spot = new THREE.Mesh(CUBE, flat(0x1d2326, { transparent: true, opacity: .28, depthWrite: false })); spot.scale.set(1.8, .05, 1.8); scene.add(spot);
 
 const beam = new THREE.Group(); beam.visible = false; scene.add(beam);
 const beamOut = new THREE.Mesh(CUBE, flat(0x1f5bff, { transparent: true, opacity: .55, depthWrite: false })), beamIn = new THREE.Mesh(CUBE, flat(0xffffff)); beam.add(beamOut, beamIn);
+const rays = [0, 1].map(() => {
+  const m = new THREE.Group(), glow = new THREE.Mesh(CUBE, flat(0x1f5bff, { transparent: true, opacity: .5, depthWrite: false })), core = new THREE.Mesh(CUBE, flat(0xcfe0ff)), tip = new THREE.Mesh(CUBE, flat(0xcfe0ff));
+  m.add(glow, core); m.visible = tip.visible = false; scene.add(m, tip); return { m, glow, core, tip, end: V() };
+});
 const chargeCube = new THREE.Mesh(CUBE, flat(0x1f5bff, { transparent: true, opacity: .75 })); chargeCube.visible = false; scene.add(chargeCube);
 
 /* ---------- State ---------- */
 let mode = 'menu', time = 0;                          // menu, play, pause, dead
 const P = { pos: V(0, 1.7, 0), vel: V(), yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, boosting: false, wantBoost: false,
-  fireCd: 0, hand: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, cells: 3, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: false, beamHurt: 0, score: 0, kills: 0, lunge: 0, shots: 0, hits: 0, blasts: 0, t: 0 };
+  firing: false, hand: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, cells: 3, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: false, beamHurt: 0, score: 0, kills: 0, lunge: 0, shots: 0, hits: 0, blasts: 0, t: 0 };
 const HALF = { x: .8, y: 1.65, z: .8 };
 let foes = [], bolts = [], wave = 0, waveGap = 0, locked = null, aimPt = V(), hitMark = 0, hitKill = false, msgT = 0;
 const fwd = V(), right = V(), flatF = V(), camPos = V(0, 6, 12);
@@ -380,7 +384,7 @@ function stepPlayer(dt) {
     f.ramAt = time + .6; shake = Math.max(shake, .4); noise(.2, 700, .35); f.vel.addScaledVector(P.vel, .4); hitStop(.045); hurtFoe(f, 40, 'ram');
   }
   if (time - P.hurtAt > 5 && P.hp < 100) P.hp = Math.min(100, P.hp + 5 * dt);
-  P.fireCd -= dt; P.punchCd -= dt; P.armT -= dt; P.punchT -= dt; P.drained = Math.max(0, P.drained - dt);
+  P.punchCd -= dt; P.armT -= dt; P.punchT -= dt; P.drained = Math.max(0, P.drained - dt);
 }
 function punch() {
   if (P.punchCd > 0 || P.core === 'firing') return;
@@ -416,27 +420,62 @@ function stepAim() {
     if (a < lim && a < best && sees(P.pos, f.pos)) { best = a; locked = f }
   }
   aimPt.copy(o).addScaledVector(fwd, hit);
-  if (locked && CFG.aimHelp > 0) aimPt.copy(locked.pos).addScaledVector(locked.vel, locked.pos.distanceTo(P.pos) / BOLT);
+  if (locked && CFG.aimHelp > 0) aimPt.copy(locked.pos);
 }
 
 /* ---------- Weapons ---------- */
 const boltPool = [];
-function shoot(from, dir, speed, mine, dmg) {
-  let m = boltPool.pop(); if (!m) { m = new THREE.Mesh(CUBE, MAT.blue); scene.add(m) }
-  m.visible = true; m.material = mine ? MAT.blue : MAT.orange;
-  if (mine) m.scale.set(.24, .24, 3); else m.scale.set(.75, .75, .75);
-  m.position.copy(from); m.lookAt(from.clone().add(dir));
-  bolts.push({ m, p: from.clone(), d: dir.clone(), v: speed, mine, dmg, life: mine ? 1.6 : 4.5 });
+function shoot(from, dir, dmg) {                        // enemy shots only
+  let m = boltPool.pop(); if (!m) { m = new THREE.Mesh(CUBE, MAT.orange); m.scale.setScalar(.75); scene.add(m) }
+  m.visible = true; m.position.copy(from); m.lookAt(from.clone().add(dir));
+  bolts.push({ m, p: from.clone(), d: dir.clone(), v: EBOLT, dmg, life: 4.5 });
 }
 const handPos = i => arms[i].localToWorld(HAND.clone());
+/* The hand beam: one steady ray from each hand for as long as fire is held. Each hand carries half the power. */
+const rayDir = V(); let rayLen = 60, sparkT = 0;
+function handBeam(on, dt) {
+  if (!on) { P.firing = false; return }
+  const mid = P.pos.clone(); mid.y += .7;
+  const to = aimPt.clone().sub(mid), len = to.length(); to.divideScalar(len || 1);
+  if (!P.firing) { rayDir.copy(to); rayLen = len; tone(260, 520, .12, .07, 'sawtooth') }
+  P.firing = true; P.armT = .25; P.shots += dt;
+  rayDir.lerp(to, ease(24, dt)).normalize(); rayLen += (len - rayLen) * ease(24, dt);   // it sweeps to a new target instead of jumping
+  const spot = mid.addScaledVector(rayDir, rayLen), power = CFG.beamDmg * (P.drained > 0 ? .5 : 1) * dt / 2; let onFoe = false;
+  sparkT -= dt; const spark = sparkT <= 0; if (spark) sparkT = .06;
+  rays.forEach((ray, i) => {
+    const from = P.pos.clone().addScaledVector(right, i ? .85 : -.85).addScaledVector(fwd, 1.1); from.y += .7;
+    const dir = spot.clone().sub(from).normalize(); if (dir.dot(fwd) < .2) dir.copy(fwd);
+    const w = rayWorld(from, dir, HAND_RANGE); let t = w.t, foe = null;
+    for (const f of foes) { const k = raySphere(from, dir, f.pos, f.r, t); if (k < t) { t = k; foe = f } }
+    ray.end.copy(from).addScaledVector(dir, t); ray.hit = !!(foe || w.hit || w.ground);
+    if (foe) { onFoe = true; hurtFoe(foe, power, 'beam') }
+    else if (w.hit && w.hit.kind === 'crate' && (w.hit.hp -= power) <= 0) breakBlock(w.hit);
+    if (spark && ray.hit) chip(ray.end, foe ? MAT.orange.color : MAT.pale.color, 9, rand(.2, .5));
+  });
+  if (onFoe) P.hits += dt;
+}
+function drawRays() {                                   // after the pose, so each beam starts exactly at the hand
+  rays.forEach((ray, i) => {
+    const on = P.firing && suit.visible; ray.m.visible = on; ray.tip.visible = P.firing && ray.hit; if (!P.firing) return;
+    const from = handPos(i), len = from.distanceTo(ray.end), k = (P.drained > 0 ? .55 : 1) * (1 + Math.sin(clock * 41 + i * 2) * .1);
+    ray.m.position.copy(from).lerp(ray.end, .5); ray.m.lookAt(ray.end);
+    ray.glow.scale.set(.42 * k, .42 * k, len); ray.core.scale.set(.17 * k, .17 * k, len);
+    ray.tip.position.copy(ray.end); ray.tip.scale.setScalar(.75 * k); ray.tip.rotation.set(clock * 7, clock * 9 + i, 0);
+  });
+}
+let hum = null;
+function beamSound(on) {                                // one held note, faded in and out so it never clicks
+  if (!ac) return;
+  if (!hum && on) {
+    const v = ac.createGain(), f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; v.gain.value = 0;
+    for (const [hz, type] of [[176, 'sawtooth'], [264, 'triangle'], [179, 'sawtooth']]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = hz; o.connect(f); o.start() }
+    f.connect(v).connect(out); hum = { v, on: false };
+  }
+  if (hum && hum.on !== on) { hum.on = on; hum.v.gain.setTargetAtTime(on ? .075 : 0, ac.currentTime, on ? .02 : .04) }
+}
 function stepWeapons(dt) {
   const fire = btn.fire || tch.fire, core = btn.core || key.KeyE || tch.core;
-  if (fire && P.fireCd <= 0 && P.core === 'idle' && P.lunge <= 0) {
-    P.fireCd = Math.max(P.fireCd, -dt) + 1 / (CFG.fireRate * (P.drained > 0 ? .5 : 1)); P.hand ^= 1; P.armT = .7; P.shots++;   // keep the leftover time, so a slow device fires just as fast
-    const from = P.pos.clone().addScaledVector(right, P.hand ? .85 : -.85).addScaledVector(fwd, 1.3); from.y += .7;
-    const dir = aimPt.clone().sub(from).normalize(); if (dir.dot(fwd) < .2) dir.copy(fwd);
-    shoot(from, dir, BOLT, true, CFG.blastDmg); pop(from, .9, 0x8fb0ff, .09); tone(820 + P.hand * 90, 230, .09, .07);
-  }
+  handBeam(fire && P.core === 'idle' && P.lunge <= 0, dt);
   if (!core) P.latch = false;
   if (P.core === 'idle') {
     if (core && !P.latch) {
@@ -447,7 +486,7 @@ function stepWeapons(dt) {
   } else if (P.core === 'charging') {
     P.coreT += dt; P.armT = 0;
     if (!core) { P.core = 'idle'; tone(300, 80, .15, .08) }            // letting go early costs nothing
-    else if (P.coreT >= CHARGE) { P.core = 'firing'; P.coreT = 0; P.latch = true; P.cells--; P.blasts++; drawCells(); shake = 1; noise(1.4, 2600, .5); tone(75, 45, BEAM, .35, 'sawtooth'); hum = 1 }
+    else if (P.coreT >= CHARGE) { P.core = 'firing'; P.coreT = 0; P.latch = true; P.cells--; P.blasts++; drawCells(); shake = 1; noise(1.4, 2600, .5); tone(75, 45, BEAM, .35, 'sawtooth') }
   } else {
     P.coreT += dt; shake = Math.max(shake, .55);
     const from = P.pos.clone().addScaledVector(fwd, .6); from.y += .5;
@@ -457,7 +496,7 @@ function stepWeapons(dt) {
     P.vel.addScaledVector(dir, -14 * dt);
     for (const b of [...blocks]) if (!solid(b) && rayBox(from, dir, b.min, b.max, len, 1.6) < Infinity) breakBlock(b);
     for (const f of [...foes]) if (raySphere(from, dir, f.pos, f.r + BEAM_R, len + 2) < Infinity) hurtFoe(f, CFG.coreDmg / BEAM * dt, 'core');
-    for (let i = bolts.length; i--;) if (!bolts[i].mine && raySphere(from, dir, bolts[i].p, BEAM_R + 1, len) < Infinity) dropBolt(i);
+    for (let i = bolts.length; i--;) if (raySphere(from, dir, bolts[i].p, BEAM_R + 1, len) < Infinity) dropBolt(i);
     const k = Math.min(1, P.coreT / .08, (BEAM - P.coreT) / .18), wob = 1 + Math.sin(time * 70) * .12, end = from.clone().addScaledVector(dir, len);
     beam.visible = true; beam.position.copy(from).addScaledVector(dir, len / 2); beam.lookAt(end);
     beamOut.scale.set(3.6 * k * wob, 3.6 * k * wob, len); beamIn.scale.set(1.5 * k, 1.5 * k, len + .2);
@@ -471,16 +510,11 @@ function stepWeapons(dt) {
 function dropBolt(i) { const b = bolts[i]; b.m.visible = false; boltPool.push(b.m); bolts.splice(i, 1) }
 function stepBolts(dt) {
   for (let i = bolts.length; i--;) {
-    const b = bolts[i], len = b.v * dt, w = rayWorld(b.p, b.d, len); let t = w.t, foe = null, me = false;
-    if (b.mine) { for (const f of foes) { const k = raySphere(b.p, b.d, f.pos, f.r, t); if (k < t || (k === 0 && t === 0)) { t = k; foe = f } } }
-    else { const k = raySphere(b.p, b.d, P.pos, 1.45, t); if (k < Infinity) { t = k; me = true } }
-    const at = b.p.clone().addScaledVector(b.d, t); b.life -= dt;
-    if (foe || me || w.hit || w.ground) {
-      if (foe) { P.hits++; hurtFoe(foe, b.dmg, 'blaster'); pop(at, 1.5, 0xffffff, .12) }
-      else if (me) hurtMe(b.dmg);
-      else { pop(at, 1.1, b.mine ? 0x8fb0ff : 0xff9a6a, .14); if (b.mine && w.hit && w.hit.kind === 'crate' && (w.hit.hp -= b.dmg) <= 0) breakBlock(w.hit) }
-      dropBolt(i);
-    } else if (b.life <= 0) dropBolt(i);
+    const b = bolts[i], w = rayWorld(b.p, b.d, b.v * dt), k = raySphere(b.p, b.d, P.pos, 1.45, w.t), me = k < Infinity, at = b.p.clone().addScaledVector(b.d, me ? k : w.t);
+    b.life -= dt;
+    if (me) { hurtMe(b.dmg); dropBolt(i) }
+    else if (w.hit || w.ground) { pop(at, 1.1, 0xff9a6a, .14); dropBolt(i) }
+    else if (b.life <= 0) dropBolt(i);
     else { b.p.copy(at); b.m.position.copy(at) }
   }
 }
@@ -506,13 +540,14 @@ function spawn(kind, pos) {
   if (kind === 'sentry') { box(3.6, 1.4, 3.6, skin, 0, -1.6, 0, m); box(2.6, 2, 2.6, skin, 0, .3, 0, top); box(.7, .7, 2.6, skin, -.7, .4, 1.8, top); box(.7, .7, 2.6, skin, .7, .4, 1.8, top); box(1.8, .4, .2, eye, 0, 1, 1.35, top) }
   if (kind === 'heavy') { box(7, 7, 6, skin, 0, 0, 0, top); box(5, 1.1, .4, eye, 0, 1.6, 3.1, top); box(3, 4, 5, skin, -5, .4, .6, top); box(3, 4, 5, skin, 5, .4, .6, top); box(1.6, 1.6, .4, eye, -5, .4, 3.2, top); box(1.6, 1.6, .4, eye, 5, .4, 3.2, top); box(4, 1.6, 4, skin, 0, -4.2, 0, top) }
   m.position.copy(pos); scene.add(m);
-  foes.push({ kind, ...k, max: k.hp, pos: pos.clone(), vel: V(), m, top, skin, eye, cd: rand(1.5, 3.2), wind: 0, shots: 0, fresh: true, flash: 0, ramAt: 0, orbit: Math.random() < .5 ? -1 : 1, alt: rand(4, 20), dist: rand(28, 48), seed: rand(0, 99), dead: false });
+  foes.push({ kind, ...k, max: k.hp, pos: pos.clone(), vel: V(), m, top, skin, eye, cd: rand(1.5, 3.2), wind: 0, shots: 0, fresh: true, flash: 0, heat: 0, tick: 0, ramAt: 0, orbit: Math.random() < .5 ? -1 : 1, alt: rand(4, 20), dist: rand(28, 48), seed: rand(0, 99), dead: false });
   pop(pos, k.r * 3, 0xff9a6a, .4);
 }
 function hurtFoe(f, d, how) {
   if (f.dead) return;
-  f.hp -= d; f.flash = .09; hitMark = .14; hitKill = f.hp <= 0;
-  if (how !== 'core') tone(1300, 900, .03, .04);
+  f.hp -= d; if (how === 'beam') f.heat = .08; else f.flash = .09; hitMark = .14; hitKill = f.hp <= 0;
+  if (how === 'beam') { if (time > f.tick) { f.tick = time + .11; tone(1200 - 500 * f.hp / f.max, 900, .03, .03) } }   // the tick climbs as the target gets weaker
+  else if (how !== 'core') tone(1300, 900, .03, .04);
   if (f.hp > 0) return;
   f.dead = true; foes.splice(foes.indexOf(f), 1); scene.remove(f.m); f.skin.dispose(); f.eye.dispose();
   burst(f.pos, f.r * 2.4, 0xffb48c); if (f.kind === 'heavy') { burst(f.pos, 18, 0xffffff); shake = 1; hitStop(.12) }
@@ -526,7 +561,7 @@ function hurtFoe(f, d, how) {
 const tmp = V();
 function stepFoes(dt) {
   for (const f of foes) {
-    f.flash -= dt; f.skin.emissive.setHex(f.flash > 0 ? (CFG.lessFlash ? 0x3a3a3a : 0xbbbbbb) : 0);
+    f.flash -= dt; f.heat -= dt; f.skin.emissive.setHex(f.flash > 0 ? (CFG.lessFlash ? 0x3a3a3a : 0xbbbbbb) : f.heat > 0 ? 0x34508c : 0);
     tmp.copy(P.pos).sub(f.pos); const dist = tmp.length(), see = f.kind !== 'target' && dist < 130 && sees(f.pos, P.pos);
     if (f.kind === 'target') { f.top.rotation.y = Math.atan2(tmp.x, tmp.z); f.m.position.y = f.pos.y + Math.sin(time * 1.6 + f.seed) * .3; f.vel.multiplyScalar(1 - ease(5, dt)); continue }
     if (f.kind === 'drone' || f.kind === 'heavy') {
@@ -552,7 +587,7 @@ function stepFoes(dt) {
         if (f.fresh) { f.fresh = false; lead.x += f.orbit * 7; lead.y += 4 }          // the first shot is a near miss, so you learn where it came from
         for (let i = 0; i < n; i++) {
           const o = f.pos.clone(), d = lead.clone().sub(o).normalize(); if (n > 1) { const a = (i - 2) * .11, c = Math.cos(a), s = Math.sin(a); d.set(d.x * c - d.z * s, d.y + rand(-.05, .05), d.x * s + d.z * c).normalize() }
-          o.addScaledVector(d, f.r + .4); shoot(o, d, EBOLT, false, CFG.enemyDmg * f.hit);
+          o.addScaledVector(d, f.r + .4); shoot(o, d, CFG.enemyDmg * f.hit);
         }
         tone(300, 120, .14, clamp(9 / dist, .02, .12)); f.shots--;
         f.eye.color.setHex(0xff5a1a); if (f.shots > 0) f.wind = f.kind === 'heavy' ? .32 : .16; else f.cd = rand(...f.rest);
@@ -601,7 +636,7 @@ function poseSuit(dt) {
   suit.updateMatrixWorld(true);
   const inv = body.getWorldQuaternion(new THREE.Quaternion()).invert(), step = Math.sin(time * 11) * clamp(Math.hypot(f, s) / RUN, 0, 1);
   arms.forEach((a, i) => {
-    const swing = P.punchT > 0 && i === P.hand, aim = swing || (P.armT > 0 && !P.boosting) || (P.armT > .35);
+    const swing = P.punchT > 0 && i === P.hand, aim = swing || P.armT > 0;
     if (aim) { const o = a.getWorldPosition(V()), d = (swing ? fwd.clone() : aimPt.clone().sub(o).normalize()).applyQuaternion(inv); Q.setFromUnitVectors(DOWN, d) }
     else if (P.core !== 'idle') Q.setFromEuler(E.set(-.5, 0, i ? 1.1 : -1.1));
     else Q.setFromEuler(E.set(air ? .25 : (i ? step : -step) * .7, 0, (i ? 1 : -1) * (air ? .35 : .1)));
@@ -609,7 +644,9 @@ function poseSuit(dt) {
   });
   legs.forEach((l, i) => { l.rotation.x += ((air ? .12 + (i ? .14 : 0) * (1 - sp) : (i ? -step : step) * .8) - l.rotation.x) * ease(12, dt) });
   const thrust = air ? .35 + sp * 2 + (key.Space || tch.up ? .6 : 0) : 0;
-  flames.forEach((m, i) => { const h = Math.max(.001, thrust * rand(.8, 1.2) * (i > 1 ? .7 : 1)); m.scale.y = h; m.position.y = (i > 1 ? -.78 : -1.23) - h / 2; m.visible = air });
+  const jet = (m, on, top, size) => { m.visible = on; const h = Math.max(.001, thrust * rand(.85, 1.15) * size); m.scale.y = h; m.position.y = top - h / 2 };
+  footJets.forEach(m => jet(m, air, -1.23, 1));
+  handJets.forEach((m, i) => jet(m, air && P.armT <= 0 && P.core === 'idle' && !(P.punchT > 0 && i === P.hand), -1.3, .62));   // a hand that fires is not pushing
   coreMat.color.setHex(P.core !== 'idle' ? 0xffffff : P.cells && P.drained <= 0 ? 0x1f5bff : 0x5d676c);
   const g0 = rayWorld(P.pos, DOWN, 400).t; spot.position.set(P.pos.x, P.pos.y - g0 + .06, P.pos.z); spot.rotation.y = P.yaw; const q = 1.6 + g0 * .02; spot.scale.set(q, .05, q);
 }
@@ -658,7 +695,7 @@ const free = () => { freedAt = performance.now(); if (document.pointerLockElemen
 function clearFoes() { foes.forEach(f => scene.remove(f.m)); foes = []; while (bolts.length) dropBolt(0) }
 function begin(at = 1) {
   audioOn(); clearFoes(); buildWorld(); letGo(); tch.boost = false; $('bBoost').classList.remove('on');
-  Object.assign(P, { yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, fireCd: 0, armT: 0, punchCd: 0, punchT: 0, punchAt: null, lunge: 0, cells: CFG.cells, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: true, score: 0, kills: 0, shots: 0, hits: 0, blasts: 0, t: 0 }); freeze = shake = 0;
+  Object.assign(P, { yaw: 0, pitch: 0, hp: 100, hurtAt: -9, flying: false, ground: true, firing: false, armT: 0, punchCd: 0, punchT: 0, punchAt: null, lunge: 0, cells: CFG.cells, refill: 0, drained: 0, core: 'idle', coreT: 0, latch: true, score: 0, kills: 0, shots: 0, hits: 0, blasts: 0, t: 0 }); freeze = shake = 0;
   P.pos.set(0, HALF.y, 0); P.vel.set(0, 0, 0); beam.visible = false; mode = 'play'; show(''); drawCells(); startWave(at); grab();
 }
 function pause() { if (mode !== 'play') return; mode = 'pause'; letGo(); show('pause'); free() }
@@ -667,7 +704,7 @@ function die() {
   mode = 'dead'; burst(P.pos, 7, 0xffffff); noise(.9, 900, .5); suit.visible = false; beam.visible = chargeCube.visible = false; free(); letGo();
   const best = Math.max(P.score, load('kestrel.best', 0)); save('kestrel.best', best);
   $('result').textContent = `You reached wave ${wave} with ${P.score} points. Best score: ${best}.`;
-  $('stats').innerHTML = [['Time', `${Math.floor(P.t / 60)}:${String(Math.floor(P.t % 60)).padStart(2, '0')}`], ['Kills', P.kills], ['Blaster hits', P.shots ? Math.round(P.hits / P.shots * 100) + '%' : 'none fired'], ['Core blasts used', P.blasts]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join(''); show('dead');
+  $('stats').innerHTML = [['Time', `${Math.floor(P.t / 60)}:${String(Math.floor(P.t % 60)).padStart(2, '0')}`], ['Kills', P.kills], ['Beam on target', P.shots ? Math.round(P.hits / P.shots * 100) + '%' : 'not used'], ['Core blasts used', P.blasts]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join(''); show('dead');
 }
 let tuneBack = 'menu';
 function openTune() { if (mode === 'play') { mode = 'pause'; letGo(); free() } tuneBack = mode === 'menu' ? 'menu' : mode === 'dead' ? 'dead' : 'pause'; drawTune(); show('tune') }
@@ -702,6 +739,8 @@ function step(dt) {
   if (freeze > 0 && mode !== 'pause') { freeze = Math.max(0, freeze - real); dt *= .06 }
   time += dt;
   if (mode === 'play') { P.t += dt; stepPlayer(dt); stepCam(dt); stepAim(); stepWeapons(dt); stepFoes(dt); stepBolts(dt); if (mode === 'play') { stepWaves(dt); poseSuit(dt) } }
+  if (mode !== 'play') P.firing = false;
+  drawRays(); beamSound(P.firing);
   if (mode !== 'pause') stepFx(dt);
   if (mode === 'menu') {                                  // the suit hovers beside the menu
     P.pos.set(0, 9 + Math.sin(time) * .4, 0); P.vel.set(0, 0, 0); P.flying = true; P.yaw = Math.PI + .55 + Math.sin(time * .3) * .35;
